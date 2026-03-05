@@ -1,0 +1,874 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Cloudflare Usage Explorer</title>
+  <style>
+    :root {
+      --cf-orange: #f6821f;
+      --cf-dark: #1d1d1d;
+      --cf-grey: #6b7280;
+      --cf-light: #f9fafb;
+      --cf-border: #e5e7eb;
+    }
+    
+    * {
+      box-sizing: border-box;
+    }
+    
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 2rem;
+      background: var(--cf-light);
+      color: var(--cf-dark);
+    }
+    
+    h1 {
+      color: var(--cf-dark);
+      border-bottom: 3px solid var(--cf-orange);
+      padding-bottom: 0.5rem;
+    }
+    
+    .config-section {
+      background: white;
+      padding: 1.5rem;
+      border-radius: 8px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+      margin-bottom: 1.5rem;
+    }
+    
+    .input-group {
+      margin-bottom: 1rem;
+    }
+    
+    label {
+      display: block;
+      font-weight: 600;
+      margin-bottom: 0.25rem;
+      color: var(--cf-dark);
+    }
+    
+    .hint {
+      font-size: 0.85rem;
+      color: var(--cf-grey);
+      margin-bottom: 0.5rem;
+    }
+    
+    input[type="text"], input[type="password"] {
+      width: 100%;
+      padding: 0.75rem;
+      border: 1px solid var(--cf-border);
+      border-radius: 4px;
+      font-size: 1rem;
+    }
+    
+    input:focus {
+      outline: none;
+      border-color: var(--cf-orange);
+    }
+    
+    button {
+      background: var(--cf-orange);
+      color: white;
+      border: none;
+      padding: 0.75rem 1.5rem;
+      border-radius: 4px;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+      margin-right: 0.5rem;
+    }
+    
+    button:hover {
+      background: #e5750f;
+    }
+    
+    button:disabled {
+      background: var(--cf-grey);
+      cursor: not-allowed;
+    }
+    
+    button.secondary {
+      background: white;
+      color: var(--cf-dark);
+      border: 1px solid var(--cf-border);
+    }
+    
+    button.secondary:hover {
+      background: var(--cf-light);
+    }
+    
+    .zone-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin: 1rem 0;
+    }
+    
+    .zone-chip {
+      display: flex;
+      align-items: center;
+      background: var(--cf-light);
+      border: 1px solid var(--cf-border);
+      border-radius: 4px;
+      padding: 0.5rem 0.75rem;
+      font-size: 0.9rem;
+    }
+    
+    .zone-chip input {
+      margin-right: 0.5rem;
+    }
+    
+    .zone-chip.selected {
+      background: #fff7ed;
+      border-color: var(--cf-orange);
+    }
+    
+    #log {
+      background: var(--cf-dark);
+      color: #10b981;
+      padding: 1rem;
+      border-radius: 4px;
+      font-family: 'Monaco', 'Consolas', monospace;
+      font-size: 0.85rem;
+      max-height: 200px;
+      overflow-y: auto;
+      margin-bottom: 1.5rem;
+      display: none;
+    }
+    
+    #log.visible {
+      display: block;
+    }
+    
+    .results-section {
+      display: none;
+    }
+    
+    .results-section.visible {
+      display: block;
+    }
+    
+    .resource-group {
+      background: white;
+      border-radius: 8px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+      margin-bottom: 1.5rem;
+      overflow: hidden;
+    }
+    
+    .resource-group h3 {
+      background: var(--cf-dark);
+      color: white;
+      margin: 0;
+      padding: 1rem;
+    }
+    
+    table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    
+    th, td {
+      padding: 0.75rem 1rem;
+      text-align: left;
+      border-bottom: 1px solid var(--cf-border);
+    }
+    
+    th {
+      background: var(--cf-light);
+      font-weight: 600;
+    }
+    
+    tr:last-child td {
+      border-bottom: none;
+    }
+    
+    .number {
+      text-align: right;
+      font-family: 'Monaco', 'Consolas', monospace;
+    }
+    
+    .worker-list {
+      font-size: 0.85rem;
+      color: var(--cf-grey);
+    }
+    
+    .no-data {
+      padding: 2rem;
+      text-align: center;
+      color: var(--cf-grey);
+    }
+    
+    .date-inputs {
+      display: flex;
+      gap: 1rem;
+    }
+    
+    .date-inputs .input-group {
+      flex: 1;
+    }
+    
+    .error {
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      color: #dc2626;
+      padding: 1rem;
+      border-radius: 4px;
+      margin-bottom: 1rem;
+    }
+    
+    .warning {
+      background: #fffbeb;
+      border: 1px solid #fde68a;
+      color: #d97706;
+      padding: 1rem;
+      border-radius: 4px;
+      margin-bottom: 1rem;
+    }
+  </style>
+</head>
+<body>
+  <h1>Cloudflare Usage Explorer</h1>
+  <p>Discover R2, D1, and KV usage for Workers in your zones.</p>
+  
+  <div class="warning" style="background: #eff6ff; border-color: #bfdbfe; color: #1e40af;">
+    <strong>Setup:</strong> You'll need an API token with the required scopes. 
+    <a href="https://dash.cloudflare.com/?to=/:account/api-tokens" target="_blank" style="color: #1e40af;">Create one in the dashboard</a> 
+    with these permissions:
+    <ul style="margin: 0.5rem 0 0 0; padding-left: 1.5rem;">
+      <li><strong>Account → Workers Scripts → Read</strong> – to fetch script bindings and custom domains</li>
+      <li><strong>Account → Account Analytics → Read</strong> – to query usage data</li>
+      <li><strong>Zone → Zone → Read</strong> – to list zones</li>
+      <li><strong>Zone → Workers Routes → Read</strong> – to get worker routes per zone</li>
+    </ul>
+    <p style="margin: 0.5rem 0 0 0;">
+      <strong>Zone Resources:</strong> Include → All zones from an account → <em>&lt;your account&gt;</em>
+    </p>
+  </div>
+  
+  <div class="config-section">
+    <div class="input-group">
+      <label for="accountId">Account ID</label>
+      <div class="hint">Found in the Cloudflare dashboard URL or sidebar</div>
+      <input type="text" id="accountId" placeholder="e.g. a1b2c3d4e5f6...">
+    </div>
+    
+    <div class="input-group">
+      <label for="apiToken">API Token</label>
+      <div class="hint">
+        Token is used server-side to query the Cloudflare API. Never stored.
+      </div>
+      <input type="password" id="apiToken" placeholder="Your API token">
+    </div>
+    
+    <button id="loadZonesBtn" onclick="loadZones()">Load Zones</button>
+  </div>
+  
+  <div id="zonesSection" class="config-section" style="display: none;">
+    <label>Select Zones</label>
+    <div class="hint">Choose which zones to analyse for Worker bindings</div>
+    <div id="zoneList" class="zone-list"></div>
+    <button class="secondary" onclick="selectAllZones(true)">Select All</button>
+    <button class="secondary" onclick="selectAllZones(false)">Deselect All</button>
+  </div>
+  
+  <div id="dateSection" class="config-section" style="display: none;">
+    <label>Date Range</label>
+    <div class="hint">Analytics data is available for the last 31 days</div>
+    <div class="date-inputs">
+      <div class="input-group">
+        <label for="startDate">Start Date</label>
+        <input type="date" id="startDate">
+      </div>
+      <div class="input-group">
+        <label for="endDate">End Date</label>
+        <input type="date" id="endDate">
+      </div>
+    </div>
+    <br>
+    <button id="analyseBtn" onclick="runAnalysis()">Analyse Usage</button>
+  </div>
+  
+  <div id="log"></div>
+  
+  <div id="results" class="results-section">
+    <div id="r2Results" class="resource-group">
+      <h3>R2 Buckets</h3>
+      <div id="r2Table"></div>
+    </div>
+    
+    <div id="d1Results" class="resource-group">
+      <h3>D1 Databases</h3>
+      <div id="d1Table"></div>
+    </div>
+    
+    <div id="kvResults" class="resource-group">
+      <h3>KV Namespaces</h3>
+      <div id="kvTable"></div>
+    </div>
+  </div>
+
+  <script>
+    // State
+    let zones = [];
+    let workers = new Map(); // scriptName -> { zones: [], bindings: [] }
+    let resources = {
+      r2: new Map(),  // bucketName -> { workers: [] }
+      d1: new Map(),  // databaseId -> { name, workers: [] }
+      kv: new Map()   // namespaceId -> { name, workers: [] }
+    };
+    
+    // Set default dates (last 7 days)
+    const today = new Date();
+    const weekAgo = new Date(today);
+    weekAgo.setDate(weekAgo.getDate() - 7);
+    
+    document.getElementById('endDate').value = today.toISOString().split('T')[0];
+    document.getElementById('startDate').value = weekAgo.toISOString().split('T')[0];
+    
+    // Logging
+    function log(msg) {
+      const logEl = document.getElementById('log');
+      logEl.classList.add('visible');
+      logEl.innerHTML += `${new Date().toLocaleTimeString()} - ${msg}<br>`;
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+    
+    function clearLog() {
+      const logEl = document.getElementById('log');
+      logEl.innerHTML = '';
+      logEl.classList.remove('visible');
+    }
+    
+    // API helpers
+    function getToken() {
+      return document.getElementById('apiToken').value;
+    }
+    
+    function getAccountId() {
+      return document.getElementById('accountId').value.trim();
+    }
+    
+    async function cfFetch(url) {
+      const resp = await fetch('/api/proxy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          url: url,
+          method: 'GET',
+          token: getToken()
+        })
+      });
+      
+      if (!resp.ok) {
+        const text = await resp.text();
+        throw new Error(`API error ${resp.status}: ${text}`);
+      }
+      return resp.json();
+    }
+    
+    async function cfGraphQL(query, variables = {}) {
+      const resp = await fetch('/api/proxy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          url: 'https://api.cloudflare.com/client/v4/graphql',
+          method: 'POST',
+          token: getToken(),
+          body: { query, variables }
+        })
+      });
+      
+      if (!resp.ok) {
+        const text = await resp.text();
+        throw new Error(`GraphQL error ${resp.status}: ${text}`);
+      }
+      const data = await resp.json();
+      if (data.errors?.length) {
+        throw new Error(`GraphQL error: ${JSON.stringify(data.errors)}`);
+      }
+      return data;
+    }
+    
+    // Fetch all pages from a paginated Cloudflare API endpoint
+    async function cfFetchAll(baseUrl, perPage = 100) {
+      let allResults = [];
+      let page = 1;
+      
+      while (true) {
+        const separator = baseUrl.includes('?') ? '&' : '?';
+        const url = `${baseUrl}${separator}page=${page}&per_page=${perPage}`;
+        const data = await cfFetch(url);
+        
+        const results = data.result || [];
+        allResults = allResults.concat(results);
+        
+        const info = data.result_info;
+        // Stop if no pagination info, or we've fetched all pages
+        if (!info || page >= info.total_pages || results.length === 0) {
+          break;
+        }
+        page++;
+      }
+      
+      return allResults;
+    }
+    
+    // Load zones
+    async function loadZones() {
+      clearLog();
+      const accountId = getAccountId();
+      if (!accountId || !getToken()) {
+        alert('Please enter Account ID and API Token');
+        return;
+      }
+      
+      log('Fetching zones...');
+      document.getElementById('loadZonesBtn').disabled = true;
+      
+      try {
+        zones = await cfFetchAll(`https://api.cloudflare.com/client/v4/zones?account.id=${accountId}`);
+        log(`Found ${zones.length} zones`);
+        
+        const zoneList = document.getElementById('zoneList');
+        zoneList.innerHTML = zones.map(z => `
+          <label class="zone-chip">
+            <input type="checkbox" value="${z.id}" data-name="${z.name}" checked>
+            ${z.name}
+          </label>
+        `).join('');
+        
+        document.getElementById('zonesSection').style.display = 'block';
+        document.getElementById('dateSection').style.display = 'block';
+        
+        // Add change listeners for styling
+        zoneList.querySelectorAll('input').forEach(cb => {
+          cb.addEventListener('change', () => {
+            cb.closest('.zone-chip').classList.toggle('selected', cb.checked);
+          });
+          cb.dispatchEvent(new Event('change'));
+        });
+        
+      } catch (err) {
+        log(`Error: ${err.message}`);
+        alert(`Failed to load zones: ${err.message}`);
+      } finally {
+        document.getElementById('loadZonesBtn').disabled = false;
+      }
+    }
+    
+    function selectAllZones(selected) {
+      document.querySelectorAll('#zoneList input').forEach(cb => {
+        cb.checked = selected;
+        cb.dispatchEvent(new Event('change'));
+      });
+    }
+    
+    function getSelectedZones() {
+      return Array.from(document.querySelectorAll('#zoneList input:checked')).map(cb => ({
+        id: cb.value,
+        name: cb.dataset.name
+      }));
+    }
+    
+    // Main analysis
+    async function runAnalysis() {
+      clearLog();
+      workers.clear();
+      resources.r2.clear();
+      resources.d1.clear();
+      resources.kv.clear();
+      
+      const selectedZones = getSelectedZones();
+      if (selectedZones.length === 0) {
+        alert('Please select at least one zone');
+        return;
+      }
+      
+      const accountId = getAccountId();
+      const startDate = document.getElementById('startDate').value;
+      const endDate = document.getElementById('endDate').value;
+      
+      document.getElementById('analyseBtn').disabled = true;
+      
+      try {
+        // Step 1a: Get worker routes for each zone
+        log(`Fetching worker routes for ${selectedZones.length} zones...`);
+        for (const zone of selectedZones) {
+          try {
+            const routes = await cfFetchAll(`https://api.cloudflare.com/client/v4/zones/${zone.id}/workers/routes`);
+            
+            for (const route of routes) {
+              if (route.script) {
+                if (!workers.has(route.script)) {
+                  workers.set(route.script, { zones: [], bindings: [] });
+                }
+                workers.get(route.script).zones.push(zone.name);
+              }
+            }
+            log(`  ${zone.name}: ${routes.length} routes`);
+          } catch (err) {
+            log(`  ${zone.name}: Error - ${err.message}`);
+          }
+        }
+        
+        log(`Found ${workers.size} workers via routes`);
+        
+        // Step 1b: Get workers via custom domains
+        log('Fetching workers via custom domains...');
+        const selectedZoneIds = new Set(selectedZones.map(z => z.id));
+        try {
+          const domains = await cfFetchAll(`https://api.cloudflare.com/client/v4/accounts/${accountId}/workers/domains`);
+          
+          let customDomainCount = 0;
+          for (const domain of domains) {
+            // Only include domains for selected zones
+            if (domain.zone_id && selectedZoneIds.has(domain.zone_id)) {
+              const scriptName = domain.service;
+              if (scriptName) {
+                if (!workers.has(scriptName)) {
+                  workers.set(scriptName, { zones: [], bindings: [] });
+                }
+                // Add zone name if not already present
+                const zoneName = domain.zone_name || domain.hostname;
+                if (!workers.get(scriptName).zones.includes(zoneName)) {
+                  workers.get(scriptName).zones.push(zoneName);
+                }
+                customDomainCount++;
+              }
+            }
+          }
+          log(`  Found ${customDomainCount} custom domain mappings in selected zones`);
+        } catch (err) {
+          log(`  Custom domains: Error - ${err.message}`);
+        }
+        
+        log(`Found ${workers.size} unique workers total`);
+        
+        // Step 2: Get bindings for each worker
+        log('Fetching worker bindings...');
+        for (const [scriptName, workerInfo] of workers) {
+          try {
+            // Get script settings which includes bindings
+            const data = await cfFetch(
+              `https://api.cloudflare.com/client/v4/accounts/${accountId}/workers/scripts/${scriptName}/settings`
+            );
+            
+            const bindings = data.result?.bindings || [];
+            workerInfo.bindings = bindings;
+            
+            // Categorise bindings
+            for (const binding of bindings) {
+              if (binding.type === 'r2_bucket') {
+                const key = binding.bucket_name;
+                if (!resources.r2.has(key)) {
+                  resources.r2.set(key, { name: key, workers: [] });
+                }
+                resources.r2.get(key).workers.push(scriptName);
+              } else if (binding.type === 'd1') {
+                const key = binding.id;
+                if (!resources.d1.has(key)) {
+                  resources.d1.set(key, { id: key, name: binding.name || key, workers: [] });
+                }
+                resources.d1.get(key).workers.push(scriptName);
+              } else if (binding.type === 'kv_namespace') {
+                const key = binding.namespace_id;
+                if (!resources.kv.has(key)) {
+                  resources.kv.set(key, { id: key, name: binding.name || key, workers: [] });
+                }
+                resources.kv.get(key).workers.push(scriptName);
+              }
+            }
+            
+            log(`  ${scriptName}: ${bindings.length} bindings`);
+          } catch (err) {
+            log(`  ${scriptName}: Error - ${err.message}`);
+          }
+        }
+        
+        log(`Resources found: ${resources.r2.size} R2, ${resources.d1.size} D1, ${resources.kv.size} KV`);
+        
+        // Step 3: Query analytics
+        log('Fetching analytics...');
+        
+        // R2 analytics
+        if (resources.r2.size > 0) {
+          log('  Querying R2 analytics...');
+          for (const [bucketName, info] of resources.r2) {
+            try {
+              const result = await cfGraphQL(`
+                query R2Analytics($accountTag: String!, $bucket: String!, $start: Date!, $end: Date!) {
+                  viewer {
+                    accounts(filter: { accountTag: $accountTag }) {
+                      r2OperationsAdaptiveGroups(
+                        filter: { bucketName: $bucket, date_geq: $start, date_leq: $end }
+                        limit: 1000
+                      ) {
+                        dimensions { actionType }
+                        sum { requests, responseObjectSize }
+                      }
+                      r2StorageAdaptiveGroups(
+                        filter: { bucketName: $bucket, date_geq: $start, date_leq: $end }
+                        limit: 1
+                      ) {
+                        max { payloadSize, objectCount }
+                      }
+                    }
+                  }
+                }
+              `, {
+                accountTag: accountId,
+                bucket: bucketName,
+                start: startDate,
+                end: endDate
+              });
+              
+              const ops = result.data?.viewer?.accounts?.[0]?.r2OperationsAdaptiveGroups || [];
+              const storage = result.data?.viewer?.accounts?.[0]?.r2StorageAdaptiveGroups?.[0] || {};
+              
+              info.analytics = {
+                operations: ops.reduce((acc, o) => {
+                  acc[o.dimensions.actionType] = (acc[o.dimensions.actionType] || 0) + o.sum.requests;
+                  return acc;
+                }, {}),
+                totalRequests: ops.reduce((sum, o) => sum + o.sum.requests, 0),
+                responseBytes: ops.reduce((sum, o) => sum + (o.sum.responseObjectSize || 0), 0),
+                storageBytes: storage.max?.payloadSize || 0,
+                objectCount: storage.max?.objectCount || 0
+              };
+            } catch (err) {
+              log(`    ${bucketName}: Error - ${err.message}`);
+              info.analytics = { error: err.message };
+            }
+          }
+        }
+        
+        // D1 analytics
+        if (resources.d1.size > 0) {
+          log('  Querying D1 analytics...');
+          for (const [dbId, info] of resources.d1) {
+            try {
+              const result = await cfGraphQL(`
+                query D1Analytics($accountTag: String!, $dbId: String!, $start: Date!, $end: Date!) {
+                  viewer {
+                    accounts(filter: { accountTag: $accountTag }) {
+                      d1AnalyticsAdaptiveGroups(
+                        filter: { databaseId: $dbId, date_geq: $start, date_leq: $end }
+                        limit: 1000
+                      ) {
+                        sum { readQueries, writeQueries, rowsRead, rowsWritten }
+                      }
+                    }
+                  }
+                }
+              `, {
+                accountTag: accountId,
+                dbId: dbId,
+                start: startDate,
+                end: endDate
+              });
+              
+              const rows = result.data?.viewer?.accounts?.[0]?.d1AnalyticsAdaptiveGroups || [];
+              
+              info.analytics = {
+                readQueries: rows.reduce((sum, r) => sum + (r.sum.readQueries || 0), 0),
+                writeQueries: rows.reduce((sum, r) => sum + (r.sum.writeQueries || 0), 0),
+                rowsRead: rows.reduce((sum, r) => sum + (r.sum.rowsRead || 0), 0),
+                rowsWritten: rows.reduce((sum, r) => sum + (r.sum.rowsWritten || 0), 0)
+              };
+            } catch (err) {
+              log(`    ${info.name}: Error - ${err.message}`);
+              info.analytics = { error: err.message };
+            }
+          }
+        }
+        
+        // KV analytics
+        if (resources.kv.size > 0) {
+          log('  Querying KV analytics...');
+          for (const [nsId, info] of resources.kv) {
+            try {
+              const result = await cfGraphQL(`
+                query KVAnalytics($accountTag: String!, $nsId: String!, $start: Date!, $end: Date!) {
+                  viewer {
+                    accounts(filter: { accountTag: $accountTag }) {
+                      kvOperationsAdaptiveGroups(
+                        filter: { namespaceId: $nsId, date_geq: $start, date_leq: $end }
+                        limit: 1000
+                      ) {
+                        dimensions { actionType }
+                        sum { requests }
+                      }
+                      kvStorageAdaptiveGroups(
+                        filter: { namespaceId: $nsId, date_geq: $start, date_leq: $end }
+                        limit: 1
+                      ) {
+                        max { keyCount, byteCount }
+                      }
+                    }
+                  }
+                }
+              `, {
+                accountTag: accountId,
+                nsId: nsId,
+                start: startDate,
+                end: endDate
+              });
+              
+              const ops = result.data?.viewer?.accounts?.[0]?.kvOperationsAdaptiveGroups || [];
+              const storage = result.data?.viewer?.accounts?.[0]?.kvStorageAdaptiveGroups?.[0] || {};
+              
+              info.analytics = {
+                operations: ops.reduce((acc, o) => {
+                  acc[o.dimensions.actionType] = (acc[o.dimensions.actionType] || 0) + o.sum.requests;
+                  return acc;
+                }, {}),
+                totalRequests: ops.reduce((sum, o) => sum + o.sum.requests, 0),
+                keyCount: storage.max?.keyCount || 0,
+                byteCount: storage.max?.byteCount || 0
+              };
+            } catch (err) {
+              log(`    ${info.name}: Error - ${err.message}`);
+              info.analytics = { error: err.message };
+            }
+          }
+        }
+        
+        log('Analysis complete!');
+        renderResults();
+        
+      } catch (err) {
+        log(`Error: ${err.message}`);
+        alert(`Analysis failed: ${err.message}`);
+      } finally {
+        document.getElementById('analyseBtn').disabled = false;
+      }
+    }
+    
+    // Render results
+    function formatNumber(n) {
+      if (n === undefined || n === null) return '-';
+      return n.toLocaleString();
+    }
+    
+    function formatBytes(bytes) {
+      if (!bytes) return '-';
+      const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+      let i = 0;
+      while (bytes >= 1024 && i < units.length - 1) {
+        bytes /= 1024;
+        i++;
+      }
+      return `${bytes.toFixed(2)} ${units[i]}`;
+    }
+    
+    function renderResults() {
+      document.getElementById('results').classList.add('visible');
+      
+      // R2 table
+      const r2Container = document.getElementById('r2Table');
+      if (resources.r2.size === 0) {
+        r2Container.innerHTML = '<div class="no-data">No R2 buckets bound to workers in selected zones</div>';
+      } else {
+        let r2Html = `<table>
+          <thead>
+            <tr>
+              <th>Bucket</th>
+              <th>Workers</th>
+              <th class="number">Requests</th>
+              <th class="number">Response Data</th>
+              <th class="number">Storage</th>
+              <th class="number">Objects</th>
+            </tr>
+          </thead>
+          <tbody>`;
+        
+        for (const [name, info] of resources.r2) {
+          const a = info.analytics || {};
+          r2Html += `<tr>
+            <td><strong>${name}</strong></td>
+            <td class="worker-list">${info.workers.join(', ')}</td>
+            <td class="number">${formatNumber(a.totalRequests)}</td>
+            <td class="number">${formatBytes(a.responseBytes)}</td>
+            <td class="number">${formatBytes(a.storageBytes)}</td>
+            <td class="number">${formatNumber(a.objectCount)}</td>
+          </tr>`;
+        }
+        
+        r2Html += '</tbody></table>';
+        r2Container.innerHTML = r2Html;
+      }
+      
+      // D1 table
+      const d1Container = document.getElementById('d1Table');
+      if (resources.d1.size === 0) {
+        d1Container.innerHTML = '<div class="no-data">No D1 databases bound to workers in selected zones</div>';
+      } else {
+        let d1Html = `<table>
+          <thead>
+            <tr>
+              <th>Database</th>
+              <th>Workers</th>
+              <th class="number">Read Queries</th>
+              <th class="number">Write Queries</th>
+              <th class="number">Rows Read</th>
+              <th class="number">Rows Written</th>
+            </tr>
+          </thead>
+          <tbody>`;
+        
+        for (const [id, info] of resources.d1) {
+          const a = info.analytics || {};
+          d1Html += `<tr>
+            <td><strong>${info.name}</strong><br><small style="color: var(--cf-grey)">${id}</small></td>
+            <td class="worker-list">${info.workers.join(', ')}</td>
+            <td class="number">${formatNumber(a.readQueries)}</td>
+            <td class="number">${formatNumber(a.writeQueries)}</td>
+            <td class="number">${formatNumber(a.rowsRead)}</td>
+            <td class="number">${formatNumber(a.rowsWritten)}</td>
+          </tr>`;
+        }
+        
+        d1Html += '</tbody></table>';
+        d1Container.innerHTML = d1Html;
+      }
+      
+      // KV table
+      const kvContainer = document.getElementById('kvTable');
+      if (resources.kv.size === 0) {
+        kvContainer.innerHTML = '<div class="no-data">No KV namespaces bound to workers in selected zones</div>';
+      } else {
+        let kvHtml = `<table>
+          <thead>
+            <tr>
+              <th>Namespace</th>
+              <th>Workers</th>
+              <th class="number">Requests</th>
+              <th class="number">Keys</th>
+              <th class="number">Storage</th>
+            </tr>
+          </thead>
+          <tbody>`;
+        
+        for (const [id, info] of resources.kv) {
+          const a = info.analytics || {};
+          kvHtml += `<tr>
+            <td><strong>${info.name}</strong><br><small style="color: var(--cf-grey)">${id}</small></td>
+            <td class="worker-list">${info.workers.join(', ')}</td>
+            <td class="number">${formatNumber(a.totalRequests)}</td>
+            <td class="number">${formatNumber(a.keyCount)}</td>
+            <td class="number">${formatBytes(a.byteCount)}</td>
+          </tr>`;
+        }
+        
+        kvHtml += '</tbody></table>';
+        kvContainer.innerHTML = kvHtml;
+      }
+    }
+  </script>
+</body>
+</html>
